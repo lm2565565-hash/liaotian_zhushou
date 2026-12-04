@@ -11,7 +11,6 @@ import json
 import logging
 import re
 import time
-from pathlib import Path
 
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Signal
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
@@ -29,12 +28,13 @@ from PySide6.QtWidgets import (
 )
 
 from .. import llm
+from ..paths import resource_path
 from ..protocol import T
 from .uiutil import ChatView, render_records, run_bg
 
 log = logging.getLogger("lanchat.game")
 
-RESOURCES = Path(__file__).resolve().parent.parent / "resources"
+RESOURCES = resource_path("app/resources")
 LIB_TAG = re.compile(r"<script[^>]*\bsrc\s*=\s*[\"']\.{0,2}/?lan_game\.js[\"'][^>]*>\s*</script>", re.IGNORECASE)
 GAME_ORIGIN = "https://lanchat.game/"
 _LOCAL_IDS = itertools.count(1)

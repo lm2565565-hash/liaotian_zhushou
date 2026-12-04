@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 APP_NAME = "lanchat"
+
+
+def resource_path(relative: str) -> Path:
+    """只读资源的位置：开发时是项目根目录，打包后是 PyInstaller 的临时解包目录。"""
+    base = getattr(sys, "_MEIPASS", None)
+    return (Path(base) / relative) if base else (Path(__file__).resolve().parent.parent / relative)
 
 
 def data_dir() -> Path:

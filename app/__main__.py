@@ -40,6 +40,44 @@ def run_gui() -> int:
     return app.exec()
 
 
+def run_game_selftest() -> int:
+    """隐藏的自检入口：验证打包后的游戏资源与 QtWebEngine 页面能正常工作。"""
+    import json
+    import os
+    import time
+    from pathlib import Path
+
+    from PySide6 import QtWebEngineWidgets  # noqa: F401
+    from PySide6.QtWidgets import QApplication
+
+    from .client.table import GameView, build_game_html
+    from .paths import data_dir, resource_path
+
+    app = QApplication([])
+    html = build_game_html("<html><head></head><body><h1>lanchat selftest</h1></body></html>")
+    view = GameView()
+    loaded = []
+    view.loaded.connect(lambda: loaded.append(True))
+    view.run(html)
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline and not loaded:
+        app.processEvents()
+        time.sleep(0.02)
+
+    result = {
+        "resource": resource_path("app/resources/lan_game.js").is_file(),
+        "injected": "window.LanGame" in html,
+        "webengine": bool(loaded),
+    }
+    out = os.environ.get("LANCHAT_SELFTEST_OUT")
+    target = Path(out) if out else data_dir() / "selftest.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(result), encoding="utf-8")
+    view.shutdown()
+    app.processEvents()
+    return 0 if all(result.values()) else 1
+
+
 def run_serve(args: argparse.Namespace) -> int:
     """无界面模式：这台电脑只当服务器，所有人（包括管理员）都从别的窗口登录。"""
     from .accounts import AccountStore
@@ -99,9 +137,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--admin", help="--serve 模式下管理员的用户名")
     parser.add_argument("--password", help="--serve 模式下管理员的密码")
     parser.add_argument("--port", type=int, help="监听端口，默认 8765")
+    parser.add_argument("--selftest-game", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    log_format = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+    if getattr(sys, "frozen", False):
+        # 打包成无控制台的程序后，--serve 模式的日志写到数据目录，方便排查问题。
+        from .paths import data_dir
 
+        logging.basicConfig(level=logging.INFO, format=log_format, filename=data_dir() / "lanchat.log", encoding="utf-8")
+    else:
+        logging.basicConfig(level=logging.INFO, format=log_format)
+
+    if args.selftest_game:
+        return run_game_selftest()
     if args.serve:
         return run_serve(args)
     return run_gui()
