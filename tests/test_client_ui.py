@@ -19,7 +19,7 @@ from PySide6 import QtWebEngineWidgets  # noqa: F401  必须先于 QApplication 
 from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QApplication
 
-APP = QApplication([])
+APP = QApplication.instance() or QApplication([])  # 多个测试模块共用一个应用实例
 ROOT = Path(__file__).resolve().parent.parent
 
 
