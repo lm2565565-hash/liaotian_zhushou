@@ -161,13 +161,13 @@ class AiFlowTest(unittest.TestCase):
     def test_room_assistant(self) -> None:
         alice, alice_net = self.make_window("alice")
         bob, bob_net = self.make_window("bob")
-        self.assertTrue(wait_until(lambda: alice.assistant["enabled"] and alice.assistant["name"] == "小助手"))
-        alice.input.setPlainText("@小助手 今天适合玩游戏吗")
+        self.assertTrue(wait_until(lambda: alice.assistant["enabled"] and alice.assistant["name"] == "小A"))
+        alice.input.setPlainText("@小A 今天适合玩游戏吗")
         alice.send_text()
         self.assertTrue(wait_until(lambda: any(r.get("is_ai") for r in bob.convs["room"])), "房间助手没有在主聊天室回复")
         reply = next(r for r in bob.convs["room"] if r.get("is_ai"))
-        self.assertEqual(reply["sender"], "小助手")
-        self.assertTrue(any("alice: @小助手 今天适合玩游戏吗" in json.dumps(r, ensure_ascii=False) for r in self.llm.requests))
+        self.assertEqual(reply["sender"], "小A")
+        self.assertTrue(any("alice: @小A 今天适合玩游戏吗" in json.dumps(r, ensure_ascii=False) for r in self.llm.requests))
         self.close(alice, alice_net)
         self.close(bob, bob_net)
 

@@ -31,7 +31,7 @@ class SettingsAssistant(RoomAssistant):
 
     @property
     def name(self) -> str:
-        return str(self.settings.get("room_assistant.name") or "小助手")
+        return str(self.settings.get("room_assistant.name") or "小A")
 
     @property
     def enabled(self) -> bool:

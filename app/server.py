@@ -48,7 +48,7 @@ MAX_GAME_MESSAGE_SIZE = 256 * 1024
 class RoomAssistant:
     """房间助手的接口：name、enabled 以及同步的 ask(text, history) -> str。"""
 
-    name: str = "小助手"
+    name: str = "小A"
 
     @property
     def enabled(self) -> bool:  # pragma: no cover - 由子类实现
@@ -308,7 +308,7 @@ class ChatServer:
 
     def _assistant_info(self) -> dict:
         if self.assistant is None:
-            return {"enabled": False, "name": "小助手"}
+            return {"enabled": False, "name": "小A"}
         return {"enabled": bool(self.assistant.enabled), "name": self.assistant.name}
 
     # ------------------------------------------------------------------ 聊天
@@ -386,13 +386,23 @@ class ChatServer:
             msg["file"] = file_info
         await self._broadcast(msg, self._recipients(target, s.name))
 
-        if (
-            target == "room"
-            and self.assistant is not None
-            and self.assistant.enabled
-            and f"@{self.assistant.name}" in text
-        ):
+        if target == "room" and self._assistant_asked(text):
             asyncio.create_task(self._assistant_reply(s.name, text))
+
+    def _assistant_asked(self, text: str) -> bool:
+        """只有 @小A 后面确实跟着问题正文才算提问，单独的 @ 不触发。"""
+        if self.assistant is None or not self.assistant.enabled:
+            return False
+        marker = f"@{self.assistant.name}"
+        start = 0
+        while True:
+            pos = text.find(marker, start)
+            if pos < 0:
+                return False
+            rest = text[pos + len(marker):].strip()
+            if any(ch.isalnum() for ch in rest):
+                return True
+            start = pos + len(marker)
 
     def _take_upload(self, s: Session, target: str, ref: dict) -> dict | None:
         up = self.uploads.get(self._as_int(ref.get("upload_id")))

@@ -13,7 +13,7 @@ DEFAULTS: dict[str, Any] = {
     # 私人助手：用用户自己的 Key，在“AI 助手”标签页里私聊，也用于自己开桌时的 AI 玩家
     "ai": {"base_url": "", "api_key": "", "model": ""},
     # 房间助手：只有自己创建聊天室时生效，全房间的人在主聊天室里 @ 它
-    "room_assistant": {"enabled": True, "name": "小助手", "base_url": "", "api_key": "", "model": ""},
+    "room_assistant": {"enabled": True, "name": "小A", "base_url": "", "api_key": "", "model": ""},
 }
 
 

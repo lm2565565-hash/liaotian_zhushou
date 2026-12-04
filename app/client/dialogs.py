@@ -110,7 +110,7 @@ class SettingsDialog(QDialog):
         room_form = QFormLayout()
         self.room_enabled = QCheckBox("启用房间助手")
         self.room_enabled.setChecked(bool(settings.get("room_assistant.enabled")))
-        self.room_name = QLineEdit(str(settings.get("room_assistant.name") or "小助手"))
+        self.room_name = QLineEdit(str(settings.get("room_assistant.name") or "小A"))
         self.room_name.setMaximumWidth(160)
         room_form.addRow(self.room_enabled)
         room_form.addRow("助手的名字", self.room_name)
@@ -148,7 +148,7 @@ class SettingsDialog(QDialog):
         for key, value in self.room.values().items():
             s.set(f"room_assistant.{key}", value)
         s.set("room_assistant.enabled", self.room_enabled.isChecked())
-        s.set("room_assistant.name", self.room_name.text().strip() or "小助手")
+        s.set("room_assistant.name", self.room_name.text().strip() or "小A")
         s.set("server.port", self.port.value())
         s.set("server.discovery_port", self.discovery_port.value())
         s.save()

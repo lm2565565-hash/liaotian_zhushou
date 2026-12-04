@@ -20,7 +20,7 @@ from app.server import ChatServer, RoomAssistant
 
 
 class EchoAssistant(RoomAssistant):
-    name = "小助手"
+    name = "小A"
 
     @property
     def enabled(self) -> bool:
@@ -212,14 +212,19 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         admin, bob = await self.login("admin"), await self.login("bob")
         await admin.recv(p.T.LOGIN_OK)
         ok = await bob.recv(p.T.LOGIN_OK)
-        self.assertEqual(ok["assistant"], {"enabled": True, "name": "小助手"})
+        self.assertEqual(ok["assistant"], {"enabled": True, "name": "小A"})
         await admin.recv(p.T.EVENT)
 
-        await bob.send(type=p.T.CHAT, target="room", text="@小助手 今天天气怎么样")
+        # 单独的 @小A 不算提问，不发给 AI
+        await bob.send(type=p.T.CHAT, target="room", text="@小A")
+        await admin.recv(p.T.CHAT)
+        await admin.expect_silence(p.T.CHAT)
+
+        await bob.send(type=p.T.CHAT, target="room", text="@小A 今天天气怎么样")
         await admin.recv(p.T.CHAT)
         reply = await admin.recv(p.T.CHAT)
         self.assertTrue(reply["is_ai"])
-        self.assertEqual(reply["sender"], "小助手")
+        self.assertEqual(reply["sender"], "小A")
         self.assertEqual(reply["reply_to"], "bob")
         self.assertIn("今天天气怎么样", reply["text"])
         await bob.recv(p.T.CHAT)  # 自己的消息
