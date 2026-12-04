@@ -92,6 +92,13 @@ class UiFlowTest(unittest.TestCase):
         self.assertTrue(admin.is_admin and not bob.is_admin)
         self.assertTrue(wait_until(lambda: admin.users == ["admin", "bob"] == bob.users), f"成员列表不对：{admin.users}")
 
+        # ---- @ 提及菜单：助手即使是在开房后才配好，也应出现在列表里，且名字跟随设置
+        self.assertIn("小A", admin._mention_names())
+        self.settings.set("room_assistant.name", "小助手")
+        self.assertIn("小助手", admin._mention_names())
+        self.assertNotIn("小A", admin._mention_names())
+        self.settings.set("room_assistant.name", "小A")
+
         # ---- 主聊天室：admin 发送，bob 收到并出现未读计数
         bob._switch_conv("ai")
         admin.input.setPlainText("大家好 @bob")

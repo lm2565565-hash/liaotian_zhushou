@@ -284,8 +284,16 @@ class MainWindow(QMainWindow):
 
     def _mention_names(self) -> list[str]:
         names = list(self.users)
-        if self.assistant.get("enabled"):
-            names.append(self.assistant.get("name", "小A"))
+        # 登录信息里的 enabled 是开房那一刻的快照，之后在设置里配好助手也不会更新，
+        # 因此不能拿它决定菜单里是否显示助手。自己开房时直接读本机设置的名字，
+        # 保存后立刻生效；加入别人房间时则用服务端告知的助手名字。
+        assistant_name = ""
+        if self.is_admin:
+            assistant_name = str(self.settings.get("room_assistant.name") or "").strip()
+        if not assistant_name:
+            assistant_name = str(self.assistant.get("name") or "").strip()
+        if assistant_name and assistant_name not in names:
+            names.append(assistant_name)
         return names
 
     def open_private_chat(self, name: str) -> None:
