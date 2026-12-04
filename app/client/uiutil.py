@@ -36,7 +36,7 @@ QListWidget::item:hover { background: #f3f5f8; }
 QTabWidget::pane { border: none; }
 QTabBar::tab { padding: 7px 14px; color: #646a73; margin-right: 2px; }
 QTabBar::tab:selected { color: #1f2329; background: #eef2f8; border-radius: 6px; }
-QGroupBox { border: 1px solid #e3e6eb; border-radius: 8px; margin-top: 14px; padding: 10px 8px 8px 8px; background: #ffffff; }
+QGroupBox { border: 1px solid #e3e6eb; border-radius: 8px; margin-top: 10px; padding: 8px 8px 8px 8px; background: #ffffff; }
 QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 4px; color: #646a73; }
 QLabel[hint="true"] { color: #8f959e; font-size: 12px; }
 QLabel[error="true"] { color: #d83931; }
@@ -119,7 +119,7 @@ def render_records(records: list[dict], me: str, names: list[str], file_paths: d
             else:
                 body = render_text(r.get("text", ""), names) + render_file_block(r.get("file"), file_paths.get((r.get("file") or {}).get("id")))
             recall = ""
-            if mine and not r.get("recalled") and time.time() - r.get("ts", 0) < 120:
+            if mine and r.get("id") and int(r["id"]) > 0 and time.time() - r.get("ts", 0) < 120:
                 recall = f' <a class="recall" href="recall://{r["id"]}">撤回</a>'
             ai = " ai" if r.get("is_ai") else ""
             parts.append(

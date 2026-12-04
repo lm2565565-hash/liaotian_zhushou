@@ -76,7 +76,7 @@ class WelcomeWindow(QWidget):
         join_layout.addLayout(row)
         manual = QHBoxLayout()
         self.manual = QLineEdit()
-        self.manual.setPlaceholderText(f"搜不到？手动输入开房电脑的 IP，例如 192.168.1.8（默认端口 {DEFAULT_PORT}）")
+        self.manual.setPlaceholderText(f"搜不到？输入开房电脑的 IP，例如 192.168.1.8（端口默认 {DEFAULT_PORT}）")
         self.join_btn = QPushButton("加入")
         self.join_btn.clicked.connect(self._join)
         manual.addWidget(self.manual, 1)

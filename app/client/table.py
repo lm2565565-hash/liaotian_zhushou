@@ -137,7 +137,10 @@ class TableWindow(QWidget):
 
     # ================================================================== 界面
     def _build(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
         self.stack = QStackedWidget(self)
+        root.addWidget(self.stack)
         # ---- 大厅页
         lobby = QWidget()
         layout = QVBoxLayout(lobby)
