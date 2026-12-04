@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>数字炸弹</title>
+<!--
+  示例游戏：数字炸弹（2 到 6 人，回合制，支持 AI 玩家，允许中途加入）
+  主机在心里想一个 1 到 100 的整数，大家轮流猜；每次猜测会缩小范围，猜中“炸弹”的人输掉这一局。
+  其他玩家得 10 分，踩雷的人得 0 分。
+  直接用浏览器打开本文件可以预览界面。
+-->
+<style>
+  body { margin: 0; padding: 24px; font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; background: #f5f6f8; color: #1f2329; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .card { background: #fff; border-radius: 10px; padding: 14px 18px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  #range { font-size: 34px; font-weight: 700; color: #4f8cff; }
+  #status { font-size: 15px; margin-top: 6px; min-height: 22px; }
+  input[type=number] { width: 120px; font-size: 18px; padding: 6px; border: 1px solid #d5d9e0; border-radius: 6px; }
+  button { font-size: 15px; padding: 6px 18px; margin-left: 8px; border: none; border-radius: 6px; background: #4f8cff; color: #fff; cursor: pointer; }
+  button:disabled { background: #c5ccd6; cursor: default; }
+  #log { margin: 0; padding-left: 20px; font-size: 14px; color: #3b414a; max-height: 180px; overflow-y: auto; }
+  #log li.mine { color: #4f8cff; }
+  #players { color: #646a73; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>数字炸弹</h1>
+<div class="card">
+  <div>炸弹藏在下面这个范围里，猜中的人输：</div>
+  <div id="range"></div>
+  <div id="status"></div>
+</div>
+<div class="card" id="controls">
+  <input type="number" id="guess"> <button id="go">猜</button>
+  <span id="players"></span>
+</div>
+<div class="card"><ol id="log"></ol></div>
+<script src="lan_game.js"></script>
+<script>
+(function () {
+  var S = { low: 1, high: 100, bomb: 0, turn: 0, log: [], loser: null };
+
+  function nextSeat(seat) {
+    var seats = LanGame.occupiedSeats();
+    if (!seats.length) return seat;
+    var idx = seats.indexOf(seat);
+    return seats[(idx + 1) % seats.length];
+  }
+
+  function snapshot() {
+    return { type: 'state', low: S.low, high: S.high, turn: S.turn, log: S.log.slice(-30), loser: S.loser };
+  }
+
+  function render() {
+    document.getElementById('range').textContent = S.low + ' ~ ' + S.high;
+    var status = document.getElementById('status');
+    var input = document.getElementById('guess');
+    var go = document.getElementById('go');
+    var myTurn = S.loser === null && S.turn === LanGame.seat && (LanGame.role === 'host' ? !LanGame.isAI(0) : LanGame.role === 'player');
+    if (S.loser !== null) {
+      status.textContent = '轰！' + (LanGame.nameOf(S.loser) || '') + ' 猜中了炸弹 ' + S.bomb + '，其他玩家获胜。';
+    } else {
+      var name = LanGame.nameOf(S.turn) || ('座位 ' + (S.turn + 1));
+      status.textContent = '轮到 ' + name + (LanGame.isAI(S.turn) ? '（AI 正在思考…）' : myTurn ? '，请猜一个数字' : '');
+    }
+    input.disabled = !myTurn;
+    go.disabled = !myTurn;
+    input.min = S.low; input.max = S.high;
+    var log = document.getElementById('log');
+    log.innerHTML = '';
+    S.log.slice(-30).forEach(function (entry) {
+      var li = document.createElement('li');
+      li.textContent = entry.name + ' 猜 ' + entry.n + '　→　' + entry.low + ' ~ ' + entry.high;
+      log.appendChild(li);
+    });
+    var names = LanGame.occupiedSeats().map(function (s) { return (s + 1) + '. ' + (LanGame.nameOf(s) || '') + (LanGame.isAI(s) ? '（AI）' : ''); });
+    document.getElementById('players').textContent = '　玩家：' + names.join('，');
+  }
+
+  function applyGuess(seat, n) {
+    if (S.loser !== null || seat !== S.turn) return false;
+    n = parseInt(n, 10);
+    if (isNaN(n) || n < S.low || n > S.high) n = Math.floor((S.low + S.high) / 2);
+    var who = LanGame.nameOf(seat) || ('座位 ' + (seat + 1));
+    if (n === S.bomb) {
+      S.log.push({ name: who, n: n, low: '轰', high: '' });
+      S.loser = seat;
+    } else {
+      if (n < S.bomb) S.low = n + 1; else S.high = n - 1;
+      S.log.push({ name: who, n: n, low: S.low, high: S.high });
+      S.turn = nextSeat(seat);
+    }
+    LanGame.broadcast(snapshot());
+    render();
+    if (S.loser !== null) finish();
+    else maybeAI();
+    return true;
+  }
+
+  function finish() {
+    var scores = {}, winners = [];
+    LanGame.occupiedSeats().forEach(function (s) {
+      var win = s !== S.loser;
+      scores[s] = win ? 10 : 0;
+      if (win) winners.push(s);
+    });
+    LanGame.finish({ scores: scores, winners: winners });
+  }
+
+  function maybeAI() {
+    var seat = S.turn;
+    if (S.loser !== null || !LanGame.isAI(seat)) return;
+    LanGame.requestAI('你在玩“数字炸弹”：需要猜一个指定范围内的整数，猜中炸弹数字的人输。只回复一个数字，不要回复任何其他文字。',
+      '请从 ' + S.low + ' 到 ' + S.high + ' 之间选一个整数。')
+      .then(function (text) { applyGuess(seat, parseInt(text, 10)); })
+      .catch(function () { applyGuess(seat, Math.floor((S.low + S.high) / 2)); });
+  }
+
+  document.getElementById('go').onclick = function () {
+    var value = document.getElementById('guess').value;
+    if (LanGame.role === 'host') applyGuess(0, value);
+    else if (LanGame.role === 'player') LanGame.sendHost({ type: 'guess', n: parseInt(value, 10) });
+  };
+
+  LanGame.onInit(function () {
+    LanGame.onData(function (data, from) {
+      if (!data) return;
+      if (LanGame.role !== 'host') {
+        if (from === 0 && data.type === 'state') { S.low = data.low; S.high = data.high; S.turn = data.turn; S.log = data.log; S.loser = data.loser; render(); }
+        return;
+      }
+      if (data.type === 'guess' && from !== 0) applyGuess(from, data.n);
+    });
+    LanGame.on('player_join', function (ev) {
+      // 允许中途加入：把当前状态单独发给新来的玩家
+      if (LanGame.role === 'host' && S.loser === null) LanGame.sendTo(ev.seat, snapshot());
+    });
+    if (LanGame.role === 'host') {
+      S.bomb = 1 + Math.floor(Math.random() * 100);
+      S.turn = LanGame.occupiedSeats()[0] || 0;
+      LanGame.broadcast(snapshot());
+    }
+    render();
+    maybeAI();
+  });
+})();
+</script>
+</body>
+</html>
