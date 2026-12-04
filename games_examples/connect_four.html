@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>四子棋</title>
+<!-- 双人回合制：6 行 7 列，横、竖、斜连成 4 个获胜。支持 AI 玩家，不允许中途加入。 -->
+<style>
+  body { margin: 0; padding: 14px; font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; background: #f5f6f8; color: #1f2329; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  #status { min-height: 24px; margin-bottom: 10px; font-size: 15px; }
+  #board { display: grid; grid-template-columns: repeat(7, 48px); gap: 5px; padding: 10px; width: max-content;
+           background: #2f6db5; border-radius: 14px; }
+  .cell { width: 48px; height: 48px; padding: 0; border: none; border-radius: 50%; background: #ffffff; cursor: default; }
+  .cell.playable { cursor: pointer; box-shadow: inset 0 0 0 3px rgba(255,255,255,.8); }
+  .cell.playable:hover { background: #e8f1ff; }
+  .cell.p0 { background: #e5484d; }
+  .cell.p1 { background: #f5c518; }
+  .cell.won { outline: 3px solid #ffffff; }
+  #players { margin-top: 14px; color: #646a73; font-size: 13px; }
+  .tip { margin-top: 6px; color: #8a9099; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>四子棋</h1>
+<div id="status"></div>
+<div id="board"></div>
+<div id="players"></div>
+<div class="tip">点击任意一格，棋子会落到该列最下方。横、竖、斜连成 4 个获胜。</div>
+<script src="lan_game.js"></script>
+<script>
+(function () {
+  var ROWS = 6, COLS = 7;
+  var S = { board: new Array(ROWS * COLS).fill(null), turn: 0, winner: null, line: [] };
+
+  function idx(r, c) { return r * COLS + c; }
+  function inside(r, c) { return r >= 0 && r < ROWS && c >= 0 && c < COLS; }
+  function seatName(seat) { return LanGame.nameOf(seat) || (seat === 0 ? "红方" : "黄方"); }
+  function markName(seat) { return seat === 0 ? "红" : "黄"; }
+
+  function freeRow(col) {
+    col = Math.floor(Number(col));
+    if (!isFinite(col) || col < 0 || col >= COLS) return -1;
+    for (var r = ROWS - 1; r >= 0; r--) if (S.board[idx(r, col)] === null) return r;
+    return -1;
+  }
+
+  function snapshot() {
+    return { type: "state", board: S.board.slice(), turn: S.turn, winner: S.winner, line: S.line.slice() };
+  }
+
+  function winLine(r, c, mark) {
+    var dirs = [[1, 0], [0, 1], [1, 1], [1, -1]];
+    for (var d = 0; d < dirs.length; d++) {
+      var dr = dirs[d][0], dc = dirs[d][1], cells = [[r, c]], rr, cc, step;
+      step = 1;
+      while (step < 4) {
+        rr = r + dr * step; cc = c + dc * step;
+        if (!inside(rr, cc) || S.board[idx(rr, cc)] !== mark) break;
+        cells.push([rr, cc]); step++;
+      }
+      step = 1;
+      while (step < 4) {
+        rr = r - dr * step; cc = c - dc * step;
+        if (!inside(rr, cc) || S.board[idx(rr, cc)] !== mark) break;
+        cells.unshift([rr, cc]); step++;
+      }
+      if (cells.length >= 4) {
+        return cells.map(function (p) { return idx(p[0], p[1]); });
+      }
+    }
+    return null;
+  }
+
+  function canAct() {
+    if (S.winner !== null) return false;
+    if (LanGame.role === "host") return S.turn === 0 && !LanGame.isAI(0);
+    if (LanGame.role === "player") return S.turn === LanGame.seat && !LanGame.isAI(LanGame.seat);
+    return false;
+  }
+
+  function render() {
+    var boardEl = document.getElementById("board");
+    boardEl.innerHTML = "";
+    var playable = canAct();
+    for (var i = 0; i < S.board.length; i++) {
+      var col = i % COLS;
+      var b = document.createElement("button");
+      b.className = "cell";
+      b.title = "第 " + (col + 1) + " 列";
+      if (S.board[i] === 0 || S.board[i] === 1) b.classList.add("p" + S.board[i]);
+      if (S.line.indexOf(i) >= 0) b.classList.add("won");
+      if (playable && S.board[i] === null && freeRow(col) >= 0) {
+        b.classList.add("playable");
+        b.onclick = onCell(col);
+      }
+      boardEl.appendChild(b);
+    }
+
+    var status = document.getElementById("status");
+    if (S.winner === "draw") status.textContent = "平局！";
+    else if (S.winner !== null) status.textContent = seatName(S.winner) + "（" + markName(S.winner) + "）获胜！";
+    else {
+      var waiting = LanGame.isAI(S.turn) ? "，AI 正在思考…" : (playable ? "，请落子" : "，等待对方");
+      status.textContent = "轮到 " + seatName(S.turn) + "（" + markName(S.turn) + "）" + waiting;
+    }
+    document.getElementById("players").textContent =
+      "红方：" + (LanGame.nameOf(0) || "空位") + "　　黄方：" + (LanGame.nameOf(1) || "空位");
+  }
+
+  function onCell(col) {
+    return function () {
+      if (LanGame.role === "host") applyMove(0, col);
+      else if (LanGame.role === "player") LanGame.sendHost({ type: "drop", col: col });
+    };
+  }
+
+  function applyMove(seat, col) {
+    col = Math.floor(Number(col));
+    if (S.winner !== null || S.turn !== seat || !isFinite(col) || col < 0 || col >= COLS) return false;
+    var row = freeRow(col);
+    if (row < 0) return false;
+
+    S.board[idx(row, col)] = seat;
+    var line = winLine(row, col, seat);
+    if (line) { S.winner = seat; S.line = line; }
+    else if (S.board.every(function (x) { return x !== null; })) S.winner = "draw";
+    else S.turn = 1 - seat;
+
+    LanGame.broadcast(snapshot());
+    render();
+    if (S.winner !== null) finish();
+    else maybeAI();
+    return true;
+  }
+
+  function finish() {
+    var scores = {}, winners = [];
+    if (S.winner === "draw") { scores[0] = 5; scores[1] = 5; }
+    else { scores[S.winner] = 10; scores[1 - S.winner] = 0; winners.push(S.winner); }
+    LanGame.finish({ scores: scores, winners: winners });
+  }
+
+  function pickFallback() {
+    var order = [3, 2, 4, 1, 5, 0, 6];
+    for (var i = 0; i < order.length; i++) if (freeRow(order[i]) >= 0) return order[i];
+    return -1;
+  }
+
+  function maybeAI() {
+    var seat = S.turn;
+    if (S.winner !== null || !LanGame.isAI(seat) || LanGame.role !== "host") return;
+    var lines = [];
+    for (var r = 0; r < ROWS; r++) {
+      var cells = [];
+      for (var c = 0; c < COLS; c++) {
+        var v = S.board[idx(r, c)];
+        cells.push(v === 0 ? "R" : (v === 1 ? "Y" : "."));
+      }
+      lines.push(cells.join(" "));
+    }
+    var prompt = "棋盘（R=红方，Y=黄方，.=空；列号从左到右为 1-7）：\n" + lines.join("\n") +
+      "\n\n你执 " + (seat === 0 ? "R" : "Y") + "。请选择一列落子。";
+    var system = "你是四子棋高手。只回复一个 1 到 7 的数字，表示要落子的列号，不要回复其他文字。";
+    LanGame.requestAI(system, prompt).then(function (text) {
+      var m = String(text).match(/[1-7]/);
+      var col = m ? Number(m[0]) - 1 : pickFallback();
+      if (freeRow(col) < 0) col = pickFallback();
+      applyMove(seat, col);
+    }).catch(function () {
+      applyMove(seat, pickFallback());
+    });
+  }
+
+  LanGame.onInit(function () {
+    LanGame.onData(function (data, from) {
+      if (!data || data.type !== "state") return;
+      if (LanGame.role === "host" || from !== 0) return;
+      S.board = (data.board || []).slice();
+      S.turn = data.turn;
+      S.winner = data.winner;
+      S.line = (data.line || []).slice();
+      render();
+    });
+
+    if (LanGame.role === "host") {
+      LanGame.onData(function (data, from) {
+        if (data && data.type === "drop" && from !== 0) applyMove(from, data.col);
+      });
+      LanGame.broadcast(snapshot());
+    }
+    render();
+    maybeAI();
+  });
+})();
+</script>
+</body>
+</html>

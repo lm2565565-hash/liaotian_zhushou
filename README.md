@@ -169,7 +169,7 @@ app/
     table.py           游戏桌窗口和游戏视图
     uiutil.py          样式、线程切换、消息渲染
   resources/lan_game.js  游戏接口库
-games_examples/        示例游戏：井字棋、数字炸弹
+games_examples/        示例游戏：井字棋、数字炸弹、四子棋
 tests/                 测试
 ```
 
