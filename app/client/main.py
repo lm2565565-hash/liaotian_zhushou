@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
-    QPlainTextEdit,
     QPushButton,
     QSplitter,
     QTabWidget,
@@ -31,26 +30,12 @@ from .. import llm
 from ..paths import downloads_root, image_cache_dir
 from ..protocol import MAX_FILE_SIZE, MAX_IMAGE_SIZE, T, file_kind, is_blocked_name
 from .dialogs import RoomSettingsDialog, SettingsDialog, ShareGameDialog, ask_announcement, show_scores
-from .uiutil import EMOJIS, ChatView, fmt_size, render_records, run_bg
+from .uiutil import EMOJIS, ChatView, EmojiPicker, InputBox, fmt_size, render_records, run_bg
 
 log = logging.getLogger("lanchat.ui")
 
 MUTE_CHOICES = [("5 分钟", 5), ("30 分钟", 30), ("1 小时", 60), ("1 天", 24 * 60)]
 AI_SYSTEM_PROMPT = "你是用户的私人 AI 助手，回答要简洁、准确，使用中文。"
-
-
-class InputBox(QPlainTextEdit):
-    def __init__(self, on_send):
-        super().__init__()
-        self._on_send = on_send
-        self.setFixedHeight(70)
-        self.setPlaceholderText("输入消息，Enter 发送，Shift+Enter 换行")
-
-    def keyPressEvent(self, event) -> None:
-        if event.key() in (Qt.Key_Return, Qt.Key_Enter) and not (event.modifiers() & Qt.ShiftModifier):
-            self._on_send()
-            return
-        super().keyPressEvent(event)
 
 
 class MainWindow(QMainWindow):
@@ -177,11 +162,9 @@ class MainWindow(QMainWindow):
         tools = QHBoxLayout()
         self.emoji_btn = QToolButton()
         self.emoji_btn.setText("表情")
-        menu = QMenu(self.emoji_btn)
-        for emoji in EMOJIS:
-            menu.addAction(emoji, lambda e=emoji: self._insert_text(e))
-        self.emoji_btn.setMenu(menu)
-        self.emoji_btn.setPopupMode(QToolButton.InstantPopup)
+        self.emoji_picker = EmojiPicker(EMOJIS, self)
+        self.emoji_picker.picked.connect(self._insert_text)
+        self.emoji_btn.clicked.connect(lambda: self.emoji_picker.show_under(self.emoji_btn))
         self.mention_btn = QToolButton()
         self.mention_btn.setText("@ 提及")
         self.mention_btn.clicked.connect(self._show_mention_menu)
@@ -200,7 +183,9 @@ class MainWindow(QMainWindow):
         layout.addLayout(tools)
 
         bottom = QHBoxLayout()
-        self.input = InputBox(self.send_text)
+        self.input = InputBox("输入消息，Enter 发送，Shift+Enter 换行", self)
+        self.input.setFixedHeight(72)
+        self.input.send_requested.connect(self.send_text)
         self.send_btn = QPushButton("发送")
         self.send_btn.clicked.connect(self.send_text)
         bottom.addWidget(self.input, 1)
@@ -300,7 +285,7 @@ class MainWindow(QMainWindow):
     def _mention_names(self) -> list[str]:
         names = list(self.users)
         if self.assistant.get("enabled"):
-            names.append(self.assistant.get("name", "小助手"))
+            names.append(self.assistant.get("name", "小A"))
         return names
 
     def open_private_chat(self, name: str) -> None:

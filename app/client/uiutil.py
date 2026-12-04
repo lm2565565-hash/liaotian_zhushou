@@ -8,9 +8,16 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QUrl, Signal
+from PySide6.QtCore import QObject, QPoint, Qt, QUrl, Signal
 from PySide6.QtGui import QImage, QTextDocument
-from PySide6.QtWidgets import QTextBrowser
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QGridLayout,
+    QPlainTextEdit,
+    QTextBrowser,
+    QToolButton,
+)
 
 QSS = """
 QWidget { font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; font-size: 14px; color: #1f2329; }
@@ -54,6 +61,87 @@ EMOJIS = ["😀", "😄", "😂", "🤣", "😊", "😍", "😘", "😎", "🤔"
           "🤖", "🐱", "🐶", "🍀", "🌈", "✅", "❌", "❓"]
 
 _MENTION_CACHE: dict[str, re.Pattern] = {}
+
+
+class InputBox(QPlainTextEdit):
+    """聊天输入框。中文输入法组字时隐藏占位提示，避免和正在输入的字叠在一起。"""
+
+    send_requested = Signal()
+
+    def __init__(self, placeholder: str = "", parent=None):
+        super().__init__(parent)
+        self._placeholder = placeholder
+        self._composing = False
+        self.setPlaceholderText(placeholder)
+
+    def inputMethodEvent(self, event) -> None:
+        # PySide6 没有 inputMethodComposing()，用 preedit/commit 自己跟踪组字状态
+        self._composing = bool(event.preeditString()) and not event.commitString()
+        super().inputMethodEvent(event)
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        composing = self._composing
+        if composing and self.placeholderText():
+            self.setPlaceholderText("")
+        try:
+            super().paintEvent(event)
+        finally:
+            if composing and not self.placeholderText():
+                self.setPlaceholderText(self._placeholder)
+
+    def keyPressEvent(self, event) -> None:
+        # 组字过程中的回车交给输入法确认候选词，不发送消息
+        if self._composing:
+            super().keyPressEvent(event)
+            return
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter) and not (event.modifiers() & Qt.ShiftModifier):
+            self.send_requested.emit()
+            return
+        super().keyPressEvent(event)
+
+
+class EmojiPicker(QFrame):
+    """表情面板。用网格替换 QMenu 的单列动作列表，避免面板变成细长一条并溢出屏幕。"""
+
+    picked = Signal(str)
+    COLUMNS = 8
+
+    def __init__(self, emojis: list[str], parent=None):
+        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
+        self.setObjectName("emojiPicker")
+        self.setStyleSheet(
+            "QFrame#emojiPicker { background: #ffffff; border: 1px solid #d5d9e0; border-radius: 8px; }"
+        )
+        grid = QGridLayout(self)
+        grid.setContentsMargins(8, 8, 8, 8)
+        grid.setSpacing(2)
+        for index, emoji in enumerate(emojis):
+            button = QToolButton(self)
+            button.setText(emoji)
+            button.setToolTip(emoji)
+            button.setFixedSize(38, 34)
+            button.clicked.connect(lambda _checked=False, e=emoji: self._pick(e))
+            grid.addWidget(button, index // self.COLUMNS, index % self.COLUMNS)
+
+    def _pick(self, emoji: str) -> None:
+        self.picked.emit(emoji)
+        self.hide()
+
+    def show_under(self, anchor) -> None:
+        """显示在按钮下方；下方空间不够时翻到上方，并保证不超出屏幕。"""
+        pos = anchor.mapToGlobal(QPoint(0, anchor.height()))
+        screen = QApplication.screenAt(pos) or anchor.screen()
+        area = screen.availableGeometry()
+        self.adjustSize()
+        width, height = self.width(), self.height()
+        x = min(pos.x(), area.right() - width)
+        y = pos.y()
+        if y + height > area.bottom():
+            y = anchor.mapToGlobal(QPoint(0, 0)).y() - height
+        self.move(max(area.left(), x), max(area.top(), y))
+        self.show()
+        self.raise_()
 
 
 def esc(text: str) -> str:
@@ -122,10 +210,13 @@ def render_records(records: list[dict], me: str, names: list[str], file_paths: d
             if mine and r.get("id") and int(r["id"]) > 0 and time.time() - r.get("ts", 0) < 120:
                 recall = f' <a class="recall" href="recall://{r["id"]}">撤回</a>'
             ai = " ai" if r.get("is_ai") else ""
+            side = "mine" if mine else "theirs"
+            align = "right" if mine else "left"
             parts.append(
-                f'<div class="msg{ai}"><div class="head"><span class="{"mine" if mine else "name"}">{esc(sender)}</span>'
+                f'<div class="msg {side}{ai}"><div class="head" align="{align}">'
+                f'<span class="{"self" if mine else "name"}">{esc(sender)}</span>'
                 f'<span class="time">{fmt_time(r.get("ts", time.time()))}</span>{recall}</div>'
-                f'<div class="body">{body}</div></div>'
+                f'<div class="body" align="{align}"><span class="bubble">{body}</span></div></div>'
             )
         elif kind == "event":
             parts.append(f'<div class="event">{esc(r.get("text", ""))}</div>')
@@ -140,14 +231,18 @@ DOCUMENT_STYLE = """
 <style>
 body { font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; font-size: 14px; color: #1f2329; }
 .msg { margin: 6px 10px; }
+.msg.mine { margin-left: 18%; }
+.msg.theirs { margin-right: 18%; }
 .head { color: #8f959e; font-size: 12px; }
 .name { color: #4f8cff; font-weight: 600; }
-.mine { color: #8f959e; font-weight: 600; }
+.self { color: #8f959e; font-weight: 600; }
 .time { margin-left: 6px; }
 .recall { color: #a8adb6; }
 .body { margin-top: 2px; }
+.bubble { background-color: #ffffff; border-radius: 8px; padding: 4px 8px; }
+.mine .bubble { background-color: #dceaff; }
 .ai .name { color: #9b59b6; }
-.ai .body { background: #f6f0fb; border-radius: 6px; padding: 4px 8px; }
+.ai .bubble { background-color: #f2e9fb; }
 .mention { color: #4f8cff; font-weight: 600; }
 .event { color: #8f959e; font-size: 12px; text-align: center; margin: 8px 0; }
 .announce { background: #fff7e6; border: 1px solid #ffd591; border-radius: 6px; padding: 6px 10px; margin: 8px 10px; }

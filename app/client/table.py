@@ -12,7 +12,7 @@ import logging
 import re
 import time
 
-from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QMessageBox,
-    QPlainTextEdit,
     QPushButton,
     QStackedWidget,
     QVBoxLayout,
@@ -30,7 +29,7 @@ from PySide6.QtWidgets import (
 from .. import llm
 from ..paths import resource_path
 from ..protocol import T
-from .uiutil import ChatView, render_records, run_bg
+from .uiutil import ChatView, InputBox, render_records, run_bg
 
 log = logging.getLogger("lanchat.game")
 
@@ -195,21 +194,12 @@ class TableWindow(QWidget):
         side_layout.addWidget(QLabel("桌内聊天"))
         self.game_chat = ChatView()
         side_layout.addWidget(self.game_chat, 1)
-        self.game_input = QPlainTextEdit()
+        self.game_input = InputBox("桌内聊天，Enter 发送", self)
         self.game_input.setFixedHeight(60)
-        self.game_input.setPlaceholderText("桌内聊天，Enter 发送")
-        self.game_input.installEventFilter(self)
+        self.game_input.send_requested.connect(self._send_table_chat)
         side_layout.addWidget(self.game_input)
         game_layout.addWidget(side)
         self.stack.addWidget(game_page)
-
-    def eventFilter(self, obj, event) -> bool:
-        if obj is self.game_input and event.type() == QEvent.KeyPress:
-            key = event.key()
-            if key in (Qt.Key_Return, Qt.Key_Enter) and not (event.modifiers() & Qt.ShiftModifier):
-                self._send_table_chat()
-                return True
-        return super().eventFilter(obj, event)
 
     # ================================================================== 状态
     @property
