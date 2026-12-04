@@ -16,7 +16,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["LANCHAT_HOME"] = tempfile.mkdtemp()
 
 from PySide6 import QtWebEngineWidgets  # noqa: F401  必须先于 QApplication 导入
-from PySide6.QtCore import QEvent
+from PySide6.QtCore import QEvent, QUrl
 from PySide6.QtWidgets import QApplication
 
 APP = QApplication.instance() or QApplication([])  # 多个测试模块共用一个应用实例
@@ -116,14 +116,26 @@ class UiFlowTest(unittest.TestCase):
             ],
             "admin", ["admin"], {7: sample_png}, True,
         )
-        self.assertIn("preview://7", html)
-        self.assertIn("save://7", html)
-        self.assertIn("save://8", html)
-        self.assertIn("delannounce://9", html)
+        self.assertIn("preview:/7", html)
+        self.assertIn("save:/7", html)
+        self.assertIn("save:/8", html)
+        self.assertIn("delannounce:/9", html)
         self.assertNotIn(
-            "delannounce://",
+            "delannounce:/",
             render_records([{"kind": "announce", "id": 9, "text": "公告", "ts": time.time()}], "bob", [], {}, False),
         )
+        # 回归：Qt 会把 scheme://数字 的 host 解析成 0.0.0.N，导致链接点击失效
+        from app.client.uiutil import ChatView
+        view = ChatView()
+        clicked: list[tuple[str, int]] = []
+        view.save_file.connect(lambda ident: clicked.append(("save", ident)))
+        view.preview_image.connect(lambda ident: clicked.append(("preview", ident)))
+        view.recall.connect(lambda ident: clicked.append(("recall", ident)))
+        view.delete_announce.connect(lambda ident: clicked.append(("del", ident)))
+        for link in ("save:/7", "preview:/7", "recall:/5", "delannounce:/9"):
+            view._on_anchor(QUrl(link))
+        self.assertEqual(clicked, [("save", 7), ("preview", 7), ("recall", 5), ("del", 9)])
+        view.close()
 
         # ---- 主聊天室：admin 发送，bob 收到并出现未读计数
         bob._switch_conv("ai")

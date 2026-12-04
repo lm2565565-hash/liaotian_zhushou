@@ -194,13 +194,13 @@ def render_file_block(file_meta: dict | None, path: Path | None) -> str:
         if path and Path(path).exists():
             image = QImage(str(path))
             width = min(320, image.width() or 320)
-            return (f'<br><a href="preview://{fid}"><img src="{QUrl.fromLocalFile(str(path)).toString()}" width="{width}"></a>'
-                    f' <a class="file" href="save://{fid}">保存图片</a>')
+            return (f'<br><a href="preview:/{fid}"><img src="{QUrl.fromLocalFile(str(path)).toString()}" width="{width}"></a>'
+                    f' <a class="file" href="save:/{fid}">保存图片</a>')
         return f'<br><span class="file">[图片 {name} 正在加载…]</span>'
     if path and Path(path).exists():
-        return (f'<br><a class="file" href="open://{fid}">📎 {name}（{size}）打开</a>'
-                f' <a class="file" href="save://{fid}">另存为</a>')
-    return f'<br><a class="file" href="save://{fid}">📎 {name}（{size}）点击保存</a>'
+        return (f'<br><a class="file" href="open:/{fid}">📎 {name}（{size}）打开</a>'
+                f' <a class="file" href="save:/{fid}">另存为</a>')
+    return f'<br><a class="file" href="save:/{fid}">📎 {name}（{size}）点击保存</a>'
 
 
 def render_records(records: list[dict], me: str, names: list[str], file_paths: dict[int, Path], is_admin: bool = False) -> str:
@@ -216,7 +216,7 @@ def render_records(records: list[dict], me: str, names: list[str], file_paths: d
                 body = render_text(r.get("text", ""), names) + render_file_block(r.get("file"), file_paths.get((r.get("file") or {}).get("id")))
             recall = ""
             if mine and r.get("id") and int(r["id"]) > 0 and time.time() - r.get("ts", 0) < 120:
-                recall = f' <a class="recall" href="recall://{r["id"]}">撤回</a>'
+                recall = f' <a class="recall" href="recall:/{r["id"]}">撤回</a>'
             ai = " ai" if r.get("is_ai") else ""
             side = "mine" if mine else "theirs"
             align = "right" if mine else "left"
@@ -230,7 +230,7 @@ def render_records(records: list[dict], me: str, names: list[str], file_paths: d
             parts.append(f'<div class="event">{esc(r.get("text", ""))}</div>')
         elif kind == "announce":
             aid = r.get("id")
-            delete = f' <a class="recall" href="delannounce://{aid}">删除</a>' if is_admin and aid else ""
+            delete = f' <a class="recall" href="delannounce:/{aid}">删除</a>' if is_admin and aid else ""
             parts.append(
                 f'<div class="announce"><b>系统公告</b>（{fmt_time(r.get("ts", 0))}）{delete}<br>'
                 f'{render_text(r.get("text", ""), names)}</div>'
@@ -292,7 +292,9 @@ class ChatView(QTextBrowser):
     def _on_anchor(self, url: QUrl) -> None:
         scheme = url.scheme()
         try:
-            ident = int(url.path().strip("/") or url.host())
+            # ID 放在 path 里（如 save:/12）。不能用 host：Qt 会把纯数字 host
+            # 当成 IPv4 简写，把 "save://12" 变成 host="0.0.0.12"，解析成整数就失败。
+            ident = int(url.path().strip("/"))
         except ValueError:
             return
         if scheme == "open":
