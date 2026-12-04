@@ -223,7 +223,9 @@ class ChatServer:
         await self._send(s, payload)
 
     async def _broadcast(self, obj: dict, sessions=None) -> None:
-        for s in (self.sessions.values() if sessions is None else sessions):
+        # send 过程中会让出控制权，期间可能有连接断开，所以先复制一份会话列表
+        targets = list(self.sessions.values()) if sessions is None else list(sessions)
+        for s in targets:
             await self._send(s, obj)
 
     def _others(self, name: str) -> list[Session]:
@@ -310,6 +312,15 @@ class ChatServer:
         return {"enabled": bool(self.assistant.enabled), "name": self.assistant.name}
 
     # ------------------------------------------------------------------ 聊天
+    async def _h_sync(self, s: Session, m: dict) -> None:
+        """客户端界面就绪后请求一份完整的房间状态，补上登录之后错过的变化。"""
+        await self._send(s, self._user_list())
+        await self._send(s, self._game_list())
+        for t in self.tables.values():
+            await self._send(s, {"type": T.TABLE_UPDATE, "table": t.to_dict()})
+        await self._send(s, {"type": T.SETTINGS, "settings": dict(self.settings)})
+        await self._send(s, {"type": T.SCORES, "scores": dict(self.scores)})
+
     def _muted_minutes_left(self, name: str) -> int:
         until = self.muted.get(name)
         if not until:

@@ -65,6 +65,7 @@ class T:
 
     # ---- 客户端 -> 服务端 ----
     LOGIN = "login"
+    SYNC = "sync"  # 请求重发房间状态：成员、游戏、桌子、设置、积分
     CHAT = "chat"
     CHAT_RECALL = "chat_recall"
     FILE_UPLOAD_START = "file_upload_start"
