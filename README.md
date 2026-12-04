@@ -8,6 +8,29 @@
 
 ## 快速开始
 
+### 用 exe（不需要装 Python）
+
+已经生成了单文件程序：`dist/lanchat.exe`。把它复制到每台要聊天的 Windows 电脑上双击运行即可。
+
+- 单文件 exe 启动时会先解压到临时目录，第一次打开稍慢，属于正常现象。
+- Windows 询问网络访问时，请勾选“专用网络”并允许，否则别人搜不到也连不上你的聊天室。
+- 让某台电脑只当服务器、不开界面：
+  ```bash
+  dist\lanchat.exe --serve --admin 管理员名字 --password 密码 --port 8765
+  ```
+- 打包后的程序没有控制台窗口，`--serve` 模式的运行日志写在 `%USERPROFILE%\.lanchat\lanchat.log`。
+
+需要重新打包时：
+
+```bash
+pip install -r requirements-dev.txt
+python -m PyInstaller --clean --noconfirm lanchat.spec
+```
+
+产物是 `dist/lanchat.exe`（约 210MB）。
+
+### 从源码运行
+
 需要 Python 3.10 或更高版本。
 
 ```bash
