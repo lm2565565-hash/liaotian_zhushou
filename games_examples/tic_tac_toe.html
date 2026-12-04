@@ -9,9 +9,13 @@
   直接用浏览器打开本文件可以预览界面。
 -->
 <style>
-  body { margin: 0; padding: 24px; font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; background: #f5f6f8; color: #1f2329; }
-  h1 { font-size: 20px; margin: 0 0 6px; }
-  #status { min-height: 24px; margin-bottom: 14px; font-size: 16px; }
+  html, body { height: 100%; }
+  body { margin: 0; padding: 16px 24px; box-sizing: border-box; overflow: hidden;
+         font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; background: #f5f6f8; color: #1f2329; }
+  h1 { font-size: 20px; line-height: 26px; margin: 0 0 4px; }
+  /* 固定状态行高度：名字长短或轮次变化都不会把棋盘往下挤 */
+  #status { height: 24px; line-height: 24px; margin-bottom: 10px; font-size: 16px;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #board { display: grid; grid-template-columns: repeat(3, 96px); gap: 8px; }
   .cell { width: 96px; height: 96px; border: none; border-radius: 10px; background: #ffffff; font-size: 40px; font-weight: 700;
           color: #1f2329; cursor: default; box-shadow: 0 1px 2px rgba(0,0,0,.08); position: relative; }
