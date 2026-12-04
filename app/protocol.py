@@ -90,6 +90,7 @@ class T:
     GET_BANS = "get_bans"
     SET_SETTINGS = "set_settings"
     ANNOUNCE = "announce"
+    ANNOUNCE_DELETE = "announce_delete"
 
     # ---- 服务端 -> 客户端 ----
     LOGIN_OK = "login_ok"
@@ -98,6 +99,7 @@ class T:
     NOTE = "note"
     EVENT = "event"
     ANNOUNCEMENT = "announcement"
+    ANNOUNCEMENT_DELETED = "announcement_deleted"
     USER_LIST = "user_list"
     CHAT = "chat"
     CHAT_RECALLED = "chat_recalled"

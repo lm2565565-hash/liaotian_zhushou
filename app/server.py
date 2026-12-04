@@ -140,6 +140,7 @@ class ChatServer:
         self.uploads: dict[int, dict] = {}
         self.msgs: dict[int, dict] = {}
         self.scores: dict[str, int] = {}
+        self.announcements: dict[int, dict] = {}
         self.muted: dict[str, float] = {}
         self.history: deque = deque(maxlen=HISTORY_FOR_ASSISTANT * 2)
         self.settings = {"allow_exec": False}
@@ -836,4 +837,17 @@ class ChatServer:
             return
         text = str(m.get("text", "")).strip()[:MAX_TEXT_LENGTH]
         if text:
-            await self._broadcast({"type": T.ANNOUNCEMENT, "text": text, "from": s.name, "ts": time.time()})
+            aid = next(self._ids)
+            self.announcements[aid] = {"text": text, "from": s.name}
+            await self._broadcast({
+                "type": T.ANNOUNCEMENT, "id": aid, "text": text, "from": s.name, "ts": time.time(),
+            })
+
+    async def _h_announce_delete(self, s: Session, m: dict) -> None:
+        if not await self._require_admin(s):
+            return
+        aid = self._as_int(m.get("id"))
+        if aid is None or aid not in self.announcements:
+            return
+        del self.announcements[aid]
+        await self._broadcast({"type": T.ANNOUNCEMENT_DELETED, "id": aid})

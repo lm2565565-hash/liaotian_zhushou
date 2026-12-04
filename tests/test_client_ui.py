@@ -99,6 +99,32 @@ class UiFlowTest(unittest.TestCase):
         self.assertNotIn("小A", admin._mention_names())
         self.settings.set("room_assistant.name", "小A")
 
+        # ---- 图片预览/保存入口、公告删除入口（非管理员看不到删除）
+        from PySide6.QtGui import QImage
+        from app.client.uiutil import render_records
+        sample_png = Path(os.environ["LANCHAT_HOME"]) / "preview.png"
+        tiny = QImage(1, 1, QImage.Format.Format_RGB32)
+        tiny.setPixel(0, 0, 0xFFFFFFFF)
+        tiny.save(str(sample_png))
+        html = render_records(
+            [
+                {"kind": "chat", "id": 5, "sender": "bob", "text": "", "ts": time.time(),
+                 "file": {"id": 7, "name": "preview.png", "size": 68, "kind": "image"}},
+                {"kind": "chat", "id": 6, "sender": "bob", "text": "", "ts": time.time(),
+                 "file": {"id": 8, "name": "doc.txt", "size": 12, "kind": "file"}},
+                {"kind": "announce", "id": 9, "text": "公告", "ts": time.time()},
+            ],
+            "admin", ["admin"], {7: sample_png}, True,
+        )
+        self.assertIn("preview://7", html)
+        self.assertIn("save://7", html)
+        self.assertIn("save://8", html)
+        self.assertIn("delannounce://9", html)
+        self.assertNotIn(
+            "delannounce://",
+            render_records([{"kind": "announce", "id": 9, "text": "公告", "ts": time.time()}], "bob", [], {}, False),
+        )
+
         # ---- 主聊天室：admin 发送，bob 收到并出现未读计数
         bob._switch_conv("ai")
         admin.input.setPlainText("大家好 @bob")

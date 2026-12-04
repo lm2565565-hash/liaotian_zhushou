@@ -9,14 +9,20 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPoint, Qt, QUrl, Signal
-from PySide6.QtGui import QImage, QTextDocument
+from PySide6.QtGui import QImage, QPixmap, QTextDocument
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
     QFrame,
     QGridLayout,
+    QHBoxLayout,
+    QLabel,
     QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
     QTextBrowser,
     QToolButton,
+    QVBoxLayout,
 )
 
 QSS = """
@@ -188,14 +194,16 @@ def render_file_block(file_meta: dict | None, path: Path | None) -> str:
         if path and Path(path).exists():
             image = QImage(str(path))
             width = min(320, image.width() or 320)
-            return f'<br><a href="open://{fid}"><img src="{QUrl.fromLocalFile(str(path)).toString()}" width="{width}"></a>'
+            return (f'<br><a href="preview://{fid}"><img src="{QUrl.fromLocalFile(str(path)).toString()}" width="{width}"></a>'
+                    f' <a class="file" href="save://{fid}">保存图片</a>')
         return f'<br><span class="file">[图片 {name} 正在加载…]</span>'
     if path and Path(path).exists():
-        return f'<br><a class="file" href="open://{fid}">📎 {name}（{size}）已保存，点击打开</a>'
+        return (f'<br><a class="file" href="open://{fid}">📎 {name}（{size}）打开</a>'
+                f' <a class="file" href="save://{fid}">另存为</a>')
     return f'<br><a class="file" href="save://{fid}">📎 {name}（{size}）点击保存</a>'
 
 
-def render_records(records: list[dict], me: str, names: list[str], file_paths: dict[int, Path]) -> str:
+def render_records(records: list[dict], me: str, names: list[str], file_paths: dict[int, Path], is_admin: bool = False) -> str:
     parts = []
     for r in records:
         kind = r.get("kind")
@@ -221,7 +229,12 @@ def render_records(records: list[dict], me: str, names: list[str], file_paths: d
         elif kind == "event":
             parts.append(f'<div class="event">{esc(r.get("text", ""))}</div>')
         elif kind == "announce":
-            parts.append(f'<div class="announce"><b>系统公告</b>（{fmt_time(r.get("ts", 0))}）<br>{render_text(r.get("text", ""), names)}</div>')
+            aid = r.get("id")
+            delete = f' <a class="recall" href="delannounce://{aid}">删除</a>' if is_admin and aid else ""
+            parts.append(
+                f'<div class="announce"><b>系统公告</b>（{fmt_time(r.get("ts", 0))}）{delete}<br>'
+                f'{render_text(r.get("text", ""), names)}</div>'
+            )
         elif kind == "note":
             parts.append(f'<div class="note">{esc(r.get("text", ""))}</div>')
     return "".join(parts)
@@ -260,6 +273,8 @@ class ChatView(QTextBrowser):
     open_file = Signal(int)
     save_file = Signal(int)
     recall = Signal(int)
+    preview_image = Signal(int)
+    delete_announce = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -286,6 +301,10 @@ class ChatView(QTextBrowser):
             self.save_file.emit(ident)
         elif scheme == "recall":
             self.recall.emit(ident)
+        elif scheme == "preview":
+            self.preview_image.emit(ident)
+        elif scheme == "delannounce":
+            self.delete_announce.emit(ident)
 
     def loadResource(self, rtype: int, name: object):
         if int(rtype) == QTextDocument.ResourceType.ImageResource.value:
@@ -296,6 +315,68 @@ class ChatView(QTextBrowser):
                 if not image.isNull():
                     return image
         return super().loadResource(rtype, name)
+
+
+class ImageViewer(QDialog):
+    """聊天图片的大图预览：放大、缩小、适应窗口、保存。"""
+
+    save_requested = Signal()
+
+    def __init__(self, path: Path, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"图片预览 - {Path(path).name}")
+        self.resize(760, 560)
+        self._pixmap = QPixmap(str(path))
+        self._scale = 1.0
+        layout = QVBoxLayout(self)
+        self._scroll = QScrollArea()
+        self._label = QLabel()
+        self._label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._scroll.setWidget(self._label)
+        self._scroll.setWidgetResizable(False)
+        layout.addWidget(self._scroll, 1)
+        row = QHBoxLayout()
+        zoom_in = QPushButton("放大")
+        zoom_out = QPushButton("缩小")
+        fit = QPushButton("适应窗口")
+        save = QPushButton("保存图片")
+        close = QPushButton("关闭")
+        for button in (zoom_in, zoom_out, fit, save, close):
+            row.addWidget(button)
+        row.addStretch(1)
+        layout.addLayout(row)
+        zoom_in.clicked.connect(lambda: self._zoom(1.25))
+        zoom_out.clicked.connect(lambda: self._zoom(0.8))
+        fit.clicked.connect(self._fit)
+        save.clicked.connect(self.save_requested.emit)
+        close.clicked.connect(self.reject)
+        self._fit()
+
+    def _zoom(self, factor: float) -> None:
+        self._scale = max(0.05, min(10.0, self._scale * factor))
+        self._apply()
+
+    def _fit(self) -> None:
+        if self._pixmap.isNull():
+            return
+        area = self._scroll.viewport().size()
+        w, h = self._pixmap.width(), self._pixmap.height()
+        if w <= 0 or h <= 0 or area.width() <= 0 or area.height() <= 0:
+            return
+        self._scale = min(area.width() / w, area.height() / h) * 0.95
+        self._apply()
+
+    def _apply(self) -> None:
+        if self._pixmap.isNull():
+            return
+        w = max(1, int(self._pixmap.width() * self._scale))
+        h = max(1, int(self._pixmap.height() * self._scale))
+        self._label.setPixmap(
+            self._pixmap.scaled(
+                w, h, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+            )
+        )
+        self._label.resize(w, h)
 
 
 # ---------------------------------------------------------------- 线程切换

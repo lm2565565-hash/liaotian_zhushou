@@ -148,7 +148,15 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
         await bob.send(type=p.T.ANNOUNCE, text="我不是管理员")
         await bob.recv(p.T.NOTE)
         await admin.send(type=p.T.ANNOUNCE, text="今晚八点开黑")
-        self.assertEqual((await bob.recv(p.T.ANNOUNCEMENT))["text"], "今晚八点开黑")
+        announcement = await bob.recv(p.T.ANNOUNCEMENT)
+        self.assertEqual(announcement["text"], "今晚八点开黑")
+        await admin.recv(p.T.ANNOUNCEMENT)  # 广播也发给管理员自己
+        aid = announcement["id"]
+        await bob.send(type=p.T.ANNOUNCE_DELETE, id=aid)
+        self.assertIn("管理员", (await bob.recv(p.T.NOTE))["text"])
+        await admin.send(type=p.T.ANNOUNCE_DELETE, id=aid)
+        self.assertEqual((await bob.recv(p.T.ANNOUNCEMENT_DELETED))["id"], aid)
+        await admin.recv(p.T.ANNOUNCEMENT_DELETED)
 
     async def test_files(self) -> None:
         admin, bob = await self.login("admin"), await self.login("bob")

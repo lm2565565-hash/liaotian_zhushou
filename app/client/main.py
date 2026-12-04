@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import logging
+import shutil
+import tempfile
 import time
+import zipfile
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
@@ -30,7 +33,7 @@ from .. import llm
 from ..paths import downloads_root, image_cache_dir
 from ..protocol import MAX_FILE_SIZE, MAX_IMAGE_SIZE, T, file_kind, is_blocked_name
 from .dialogs import RoomSettingsDialog, SettingsDialog, ShareGameDialog, ask_announcement, show_scores
-from .uiutil import EMOJIS, ChatView, EmojiPicker, InputBox, fmt_size, render_records, run_bg
+from .uiutil import EMOJIS, ChatView, EmojiPicker, ImageViewer, InputBox, fmt_size, render_records, run_bg
 
 log = logging.getLogger("lanchat.ui")
 
@@ -157,6 +160,8 @@ class MainWindow(QMainWindow):
         self.chat_view.open_file.connect(self.open_file)
         self.chat_view.save_file.connect(self.save_file)
         self.chat_view.recall.connect(self.recall_message)
+        self.chat_view.preview_image.connect(self._preview_image)
+        self.chat_view.delete_announce.connect(self.delete_announce)
         layout.addWidget(self.chat_view, 1)
 
         tools = QHBoxLayout()
@@ -171,6 +176,9 @@ class MainWindow(QMainWindow):
         self.attach_btn = QToolButton()
         self.attach_btn.setText("发送图片 / 文件")
         self.attach_btn.clicked.connect(self.send_file)
+        self.folder_btn = QToolButton()
+        self.folder_btn.setText("发送文件夹")
+        self.folder_btn.clicked.connect(self.send_folder)
         self.clear_ai_btn = QToolButton()
         self.clear_ai_btn.setText("清空 AI 对话")
         self.clear_ai_btn.clicked.connect(self._clear_ai)
@@ -178,6 +186,7 @@ class MainWindow(QMainWindow):
         tools.addWidget(self.emoji_btn)
         tools.addWidget(self.mention_btn)
         tools.addWidget(self.attach_btn)
+        tools.addWidget(self.folder_btn)
         tools.addWidget(self.clear_ai_btn)
         tools.addStretch(1)
         layout.addLayout(tools)
@@ -259,6 +268,7 @@ class MainWindow(QMainWindow):
         is_ai = key == "ai"
         self.clear_ai_btn.setVisible(is_ai)
         self.attach_btn.setVisible(not is_ai)
+        self.folder_btn.setVisible(not is_ai)
         self.mention_btn.setVisible(not is_ai)
         self.input.setPlaceholderText("向 AI 助手提问，Enter 发送" if is_ai else "输入消息，Enter 发送，Shift+Enter 换行")
         self._refresh_conv_list()
@@ -267,7 +277,7 @@ class MainWindow(QMainWindow):
 
     def _rerender(self) -> None:
         records = self.convs.get(self.current, [])
-        self.chat_view.show_records(render_records(records, self.me, self._mention_names(), self.file_paths))
+        self.chat_view.show_records(render_records(records, self.me, self._mention_names(), self.file_paths, self.is_admin))
 
     def _add_record(self, key: str, record: dict) -> None:
         self._ensure_conv(key)
@@ -371,6 +381,71 @@ class MainWindow(QMainWindow):
         if dest:
             self._request_download(file_id, Path(dest), "save")
 
+    def _preview_image(self, file_id: int) -> None:
+        path = self.file_paths.get(file_id)
+        if not path or not path.exists():
+            return
+        viewer = ImageViewer(path, self)
+        viewer.save_requested.connect(lambda: self._save_image(file_id))
+        viewer.exec()
+
+    def _save_image(self, file_id: int) -> None:
+        path = self.file_paths.get(file_id)
+        meta = self.file_meta.get(file_id)
+        if not path or not path.exists() or not meta:
+            return
+        default = downloads_root() / self._safe_name(self.room_name) / meta["name"]
+        dest, _ = QFileDialog.getSaveFileName(self, "保存图片", str(default))
+        if not dest:
+            return
+        try:
+            shutil.copyfile(path, dest)
+        except OSError as e:
+            QMessageBox.warning(self, "保存失败", str(e))
+            return
+        QMessageBox.information(self, "图片已保存", f"已保存到：\n{dest}")
+
+    def send_folder(self) -> None:
+        """把文件夹打包成 zip 走普通文件通道，对方下载后可直接解压。"""
+        if self.current == "ai":
+            return
+        folder = QFileDialog.getExistingDirectory(self, "选择要发送的文件夹")
+        if not folder:
+            return
+        source = Path(folder)
+
+        def pack() -> Path:
+            root = Path(tempfile.gettempdir()) / "lanchat_uploads"
+            root.mkdir(parents=True, exist_ok=True)
+            target = root / f"{self._safe_name(source.name)}.zip"
+            index = 1
+            while target.exists():
+                target = root / f"{self._safe_name(source.name)}_{index}.zip"
+                index += 1
+            with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+                for item in source.rglob("*"):
+                    if item.is_file():
+                        archive.write(item, item.relative_to(source.parent))
+            return target
+
+        def done(zip_path, error) -> None:
+            if error or zip_path is None:
+                self._note(f"文件夹打包失败：{error}")
+                return
+            zip_path = Path(zip_path)
+            size = zip_path.stat().st_size
+            if size > MAX_FILE_SIZE:
+                self._note(f"发送失败：文件夹打包后超过 {fmt_size(MAX_FILE_SIZE)}")
+                zip_path.unlink(missing_ok=True)
+                return
+            self.net.send({
+                "type": T.FILE_UPLOAD_START, "target": self.current,
+                "name": zip_path.name, "size": size,
+            })
+            self._pending_uploads.append((self.current, zip_path))
+
+        run_bg(pack, done)
+
     @staticmethod
     def _safe_name(name: str) -> str:
         return "".join(ch if ch not in '\\/:*?"<>|' else "_" for ch in name).strip() or "聊天室"
@@ -424,7 +499,22 @@ class MainWindow(QMainWindow):
         self._add_record("room", {"kind": "event", "text": m.get("text", "")})
 
     def _on_announcement(self, m: dict) -> None:
-        self._add_record("room", {"kind": "announce", "text": m.get("text", ""), "ts": m.get("ts", time.time())})
+        self._add_record("room", {
+            "kind": "announce", "id": m.get("id"), "text": m.get("text", ""),
+            "ts": m.get("ts", time.time()),
+        })
+
+    def _on_announcement_deleted(self, m: dict) -> None:
+        aid = m.get("id")
+        self.convs["room"] = [
+            r for r in self.convs.get("room", [])
+            if not (r.get("kind") == "announce" and r.get("id") == aid)
+        ]
+        self._rerender()
+
+    def delete_announce(self, aid: int) -> None:
+        if aid > 0:
+            self.net.send({"type": T.ANNOUNCE_DELETE, "id": aid})
 
     def _on_note(self, m: dict) -> None:
         conv = m.get("conv")
@@ -494,6 +584,8 @@ class MainWindow(QMainWindow):
                 self._note(f"图片接收失败：{error}")
         elif purpose == "save":
             if ok:
+                self.file_paths[file_id] = dest
+                self._rerender()
                 QMessageBox.information(self, "文件已保存", f"已保存到：\n{dest}")
             else:
                 QMessageBox.warning(self, "保存失败", error)
