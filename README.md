@@ -12,6 +12,8 @@
 
 已经生成了单文件程序：`dist/lanchat.exe`。把它复制到每台要聊天的 Windows 电脑上双击运行即可。
 
+也可以从 GitHub Releases 下载最新版：[lanchat.exe（v1.0.0，Windows 64 位）](https://github.com/lm2565565-hash/liaotian_zhushou/releases/download/v1.0.0/lanchat.exe)。
+
 - 单文件 exe 启动时会先解压到临时目录，第一次打开稍慢，属于正常现象。
 - Windows 询问网络访问时，请勾选“专用网络”并允许，否则别人搜不到也连不上你的聊天室。
 - 让某台电脑只当服务器、不开界面：
