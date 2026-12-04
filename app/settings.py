@@ -33,7 +33,7 @@ class Settings:
     def _merge(base: dict, extra: dict) -> None:
         for key, value in extra.items():
             if isinstance(value, dict) and isinstance(base.get(key), dict):
-                self._merge(base[key], value)
+                Settings._merge(base[key], value)
             else:
                 base[key] = value
 
