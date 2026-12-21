@@ -217,5 +217,37 @@ class UiFlowTest(unittest.TestCase):
         APP.processEvents()
 
 
+class ThemeTest(unittest.TestCase):
+    """语义色板：明暗两套样式都带焦点态，且聊天气泡颜色随主题变化。"""
+
+    def test_palettes_and_styles(self) -> None:
+        import app.client.uiutil as ui
+
+        self.assertEqual(set(ui.palette(False)), set(ui.palette(True)))
+        self.assertNotEqual(ui.palette(False)["window"], ui.palette(True)["window"])
+        for dark in (False, True):
+            qss = ui.build_qss(dark)
+            self.assertIn("QPushButton[primary=\"true\"]", qss)
+            self.assertIn("QPushButton:focus", qss)
+            self.assertIn("min-height: 28px", qss)
+            self.assertIn("font-size: 15px", qss)
+            self.assertIn(ui.palette(dark)["window"], qss)
+        self.assertIn("#E5F1FF", ui.build_document_style(False))
+        self.assertIn("#1E3A5F", ui.build_document_style(True))
+
+    def test_apply_theme(self) -> None:
+        import app.client.uiutil as ui
+
+        try:
+            ui.apply_theme(APP, True)
+            self.assertIn("#1C1C1E", APP.styleSheet())
+            self.assertIn("#1E3A5F", ui.DOCUMENT_STYLE)
+            ui.apply_theme(APP, False)
+            self.assertIn("#F5F5F7", APP.styleSheet())
+            self.assertIn("#E5F1FF", ui.DOCUMENT_STYLE)
+        finally:
+            ui.apply_theme(APP, False)
+
+
 if __name__ == "__main__":
     unittest.main()

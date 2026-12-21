@@ -85,6 +85,7 @@ class WelcomeWindow(QWidget):
         layout.addWidget(join_box)
 
         self.create_btn = QPushButton("创建聊天室")
+        self.create_btn.setProperty("primary", True)
         self.create_btn.setToolTip("这台电脑将成为服务器，你是这个聊天室的管理员")
         self.create_btn.clicked.connect(self._create_room)
         layout.addWidget(self.create_btn)

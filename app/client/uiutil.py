@@ -7,6 +7,7 @@ import re
 import threading
 import time
 from pathlib import Path
+from string import Template
 
 from PySide6.QtCore import QObject, QPoint, Qt, QUrl, Signal
 from PySide6.QtGui import QImage, QPixmap, QTextDocument
@@ -25,42 +26,198 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-QSS = """
-QWidget { font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; font-size: 14px; color: #1f2329; }
-QMainWindow, QDialog { background: #f5f6f8; }
-QLineEdit, QPlainTextEdit, QSpinBox, QComboBox {
-    border: 1px solid #d5d9e0; border-radius: 6px; padding: 5px 8px; background: #ffffff; selection-background-color: #4f8cff;
+# 语义色板：颜色按“角色”命名，浅色/深色各一套，不提供应用内的外观开关。
+# 对比度按 WCAG 计算：正文 15.5:1、次要文字 5.6:1、链接/主按钮 4.7:1（浅色）。
+THEMES = {
+    "light": {
+        "window": "#F5F5F7",
+        "surface": "#FFFFFF",
+        "surface_alt": "#F0F1F5",
+        "hover": "#E9EDF3",
+        "label": "#1D1D1F",
+        "secondary": "#5F6368",
+        "separator": "#D2D2D7",
+        "accent": "#0071E3",
+        "accent_pressed": "#0058B8",
+        "accent_soft": "#E8F1FF",
+        "accent_soft_hover": "#DCEAFF",
+        "bubble_mine": "#E5F1FF",
+        "bubble_ai": "#F3EAFB",
+        "ai_name": "#8E44AD",
+        "announce_bg": "#FFF4E5",
+        "announce_border": "#F0C987",
+        "announce_text": "#7A4B00",
+        "danger": "#D70015",
+        "disabled": "#8C8C91",
+        "on_accent": "#FFFFFF",
+    },
+    "dark": {
+        "window": "#1C1C1E",
+        "surface": "#2C2C2E",
+        "surface_alt": "#3A3A3C",
+        "hover": "#3A3A3C",
+        "label": "#F5F5F7",
+        "secondary": "#A1A1A6",
+        "separator": "#3A3A3C",
+        "accent": "#0A84FF",
+        "accent_pressed": "#0066CC",
+        "accent_soft": "#1E3A5F",
+        "accent_soft_hover": "#24466E",
+        "bubble_mine": "#1E3A5F",
+        "bubble_ai": "#33263D",
+        "ai_name": "#C79BE8",
+        "announce_bg": "#3A2C12",
+        "announce_border": "#6B4F1E",
+        "announce_text": "#FFD79A",
+        "danger": "#FF453A",
+        "disabled": "#6E6E73",
+        "on_accent": "#FFFFFF",
+    },
 }
-QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus { border: 1px solid #4f8cff; }
-QLineEdit[readOnly="true"] { background: #f0f1f3; color: #646a73; }
-QPushButton { background: #4f8cff; color: #ffffff; border: none; border-radius: 6px; padding: 6px 16px; }
-QPushButton:hover { background: #3d7cf5; }
-QPushButton:pressed { background: #2f6be0; }
-QPushButton:disabled { background: #c5ccd6; }
-QPushButton[flat="true"] { background: transparent; color: #1f2329; border: 1px solid #d5d9e0; }
-QPushButton[flat="true"]:hover { background: #eef2f8; }
-QPushButton[flat="true"]:disabled { color: #a8adb6; border-color: #e3e6eb; }
-QToolButton { background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 4px 8px; }
-QToolButton:hover { background: #eef2f8; border-color: #d5d9e0; }
-QListWidget { border: 1px solid #e3e6eb; border-radius: 6px; background: #ffffff; outline: none; }
-QListWidget::item { padding: 6px 8px; border-radius: 4px; }
-QListWidget::item:selected { background: #e4edff; color: #1f2329; }
-QListWidget::item:hover { background: #f3f5f8; }
-QTabWidget::pane { border: none; }
-QTabBar::tab { padding: 7px 14px; color: #646a73; margin-right: 2px; }
-QTabBar::tab:selected { color: #1f2329; background: #eef2f8; border-radius: 6px; }
-QGroupBox { border: 1px solid #e3e6eb; border-radius: 8px; margin-top: 10px; padding: 8px 8px 8px 8px; background: #ffffff; }
-QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 4px; color: #646a73; }
-QLabel[hint="true"] { color: #8f959e; font-size: 12px; }
-QLabel[error="true"] { color: #d83931; }
-QLabel[title="true"] { font-size: 22px; font-weight: 600; }
+
+
+def palette(dark: bool = False) -> dict[str, str]:
+    return THEMES["dark" if dark else "light"]
+
+
+_QSS_TEMPLATE = Template("""
+QWidget {
+    font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    font-size: 15px;
+    color: $label;
+    background: $window;
+}
+QMainWindow, QDialog { background: $window; }
+QTextBrowser {
+    border: 1px solid $separator;
+    border-radius: 10px;
+    background: $surface;
+    color: $label;
+}
+QLineEdit, QPlainTextEdit, QSpinBox, QComboBox {
+    border: 1px solid $separator; border-radius: 8px; padding: 7px 10px;
+    background: $surface; color: $label;
+    selection-background-color: $accent; selection-color: $on_accent;
+}
+QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QComboBox:focus {
+    border: 2px solid $accent; padding: 6px 9px;
+}
+QLineEdit[readOnly="true"] { background: $surface_alt; color: $secondary; }
+QPushButton {
+    background: $surface; color: $label;
+    border: 1px solid $separator; border-radius: 8px;
+    padding: 6px 14px; min-height: 28px;
+}
+QPushButton:hover { background: $hover; }
+QPushButton:pressed { background: $accent_soft_hover; }
+QPushButton[primary="true"] {
+    background: $accent; color: $on_accent;
+    border: 1px solid $accent; font-weight: 600;
+}
+QPushButton[primary="true"]:hover { background: $accent_pressed; border-color: $accent_pressed; }
+QPushButton[primary="true"]:pressed { background: $accent_pressed; }
+QPushButton:disabled { background: $surface_alt; color: $disabled; border-color: $separator; }
+QToolButton {
+    background: transparent; color: $label;
+    border: 1px solid transparent; border-radius: 8px;
+    padding: 6px 10px; min-height: 28px;
+}
+QToolButton:hover { background: $hover; border-color: $separator; }
+QToolButton:pressed { background: $accent_soft_hover; }
+QToolButton:checked { background: $accent_soft; }
+QPushButton:focus, QToolButton:focus { border: 2px solid $accent; padding: 5px 13px; }
+QToolButton:focus { padding: 5px 9px; }
+QListWidget {
+    border: 1px solid $separator; border-radius: 10px;
+    background: $surface; padding: 4px; outline: none;
+}
+QListWidget::item { padding: 8px 10px; border-radius: 6px; }
+QListWidget::item:selected { background: $accent_soft; color: $label; }
+QListWidget::item:hover:!selected { background: $hover; }
+QListWidget:focus { border: 2px solid $accent; }
+QTabWidget::pane { border: 1px solid $separator; border-radius: 10px; background: $surface; margin-top: -1px; }
+QTabBar::tab { padding: 8px 16px; color: $secondary; background: transparent; min-width: 64px; }
+QTabBar::tab:selected { color: $accent; font-weight: 600; border-bottom: 2px solid $accent; }
+QTabBar::tab:hover:!selected { color: $label; background: $hover; border-radius: 8px; }
+QGroupBox {
+    border: 1px solid $separator; border-radius: 10px;
+    margin-top: 12px; padding: 12px; background: $surface;
+}
+QGroupBox::title { subcontrol-origin: margin; left: 14px; padding: 0 4px; color: $secondary; font-weight: 600; }
+QLabel[hint="true"] { color: $secondary; font-size: 13px; }
+QLabel[error="true"] { color: $danger; }
+QLabel[section="true"] { color: $label; font-size: 15px; font-weight: 600; }
+QLabel[title="true"] { font-size: 26px; font-weight: 600; color: $label; }
 QMenuBar { background: transparent; }
-QMenu { border: 1px solid #d5d9e0; border-radius: 6px; padding: 4px; background: #ffffff; }
-QMenu::item { padding: 6px 24px 6px 12px; border-radius: 4px; }
-QMenu::item:selected { background: #e4edff; }
-QMessageBox { background: #f5f6f8; }
+QMenu { border: 1px solid $separator; border-radius: 8px; padding: 4px; background: $surface; color: $label; }
+QMenu::item { padding: 7px 24px 7px 12px; border-radius: 5px; }
+QMenu::item:selected { background: $accent_soft; color: $label; }
+QMessageBox { background: $window; }
+QScrollBar:horizontal { height: 10px; background: transparent; margin: 0 10px; }
+QScrollBar:vertical { width: 10px; background: transparent; margin: 10px 0; }
+QScrollBar::handle:horizontal, QScrollBar::handle:vertical { background: $separator; border-radius: 5px; min-height: 8px; min-width: 8px; }
+QScrollBar::handle:horizontal:hover, QScrollBar::handle:vertical:hover { background: $secondary; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QFrame#emojiPicker { background: $surface; border: 1px solid $separator; border-radius: 12px; }
 QSplitter::handle { background: transparent; }
-"""
+""")
+
+
+_DOCUMENT_TEMPLATE = Template("""
+<style>
+body { font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif; font-size: 15px; line-height: 1.45; color: $label; background: $surface; }
+.msg { margin: 8px 12px; }
+.msg.mine { margin-left: 18%; }
+.msg.theirs { margin-right: 18%; }
+.head { color: $secondary; font-size: 13px; }
+.name { color: $accent; font-weight: 600; }
+.self { color: $secondary; font-weight: 600; }
+.time { margin-left: 8px; }
+.recall { color: $secondary; }
+.body { margin-top: 2px; }
+.bubble { display: inline-block; background: $surface; border: 1px solid $separator; border-radius: 12px; padding: 8px 12px; }
+.mine .bubble { background: $bubble_mine; border-color: transparent; }
+.ai .name { color: $ai_name; }
+.ai .bubble { background: $bubble_ai; border-color: transparent; }
+.mention { color: $accent; font-weight: 600; }
+.event { color: $secondary; font-size: 13px; text-align: center; margin: 10px 0; }
+.announce { background: $announce_bg; border: 1px solid $announce_border; border-radius: 10px; padding: 10px 12px; margin: 10px 12px; color: $label; }
+.announce b { color: $announce_text; }
+.note { color: $secondary; font-size: 13px; text-align: right; margin: 6px 12px; }
+.recalled { color: $secondary; font-style: italic; }
+.file { color: $accent; }
+a { text-decoration: none; }
+a:hover { text-decoration: underline; }
+</style>
+""")
+
+
+def build_qss(dark: bool = False) -> str:
+    return _QSS_TEMPLATE.substitute(**palette(dark))
+
+
+def build_document_style(dark: bool = False) -> str:
+    return _DOCUMENT_TEMPLATE.substitute(**palette(dark))
+
+
+QSS = build_qss()
+DOCUMENT_STYLE = build_document_style()
+CURRENT_DARK = False
+
+
+def apply_theme(app: QApplication, dark: bool | None = None) -> bool:
+    """按系统外观刷新样式；外观变化时由入口调用，界面里不提供主题开关。"""
+    global QSS, DOCUMENT_STYLE, CURRENT_DARK
+    if dark is None:
+        dark = app.styleHints().colorScheme() == Qt.ColorScheme.Dark
+    CURRENT_DARK = dark
+    QSS = build_qss(dark)
+    DOCUMENT_STYLE = build_document_style(dark)
+    app.setStyleSheet(QSS)
+    for widget in QApplication.allWidgets():
+        if isinstance(widget, ChatView):
+            widget.refresh_style()
+    return dark
 
 EMOJIS = ["😀", "😄", "😂", "🤣", "😊", "😍", "😘", "😎", "🤔", "😅", "😭", "😡", "👍", "👎", "👏", "🙏",
           "💪", "🎉", "✨", "❤️", "💔", "🔥", "⭐", "🍕", "☕", "🍺", "🎮", "🀄", "🏆", "🚀", "💡", "😱",
@@ -116,9 +273,6 @@ class EmojiPicker(QFrame):
     def __init__(self, emojis: list[str], parent=None):
         super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
         self.setObjectName("emojiPicker")
-        self.setStyleSheet(
-            "QFrame#emojiPicker { background: #ffffff; border: 1px solid #d5d9e0; border-radius: 8px; }"
-        )
         grid = QGridLayout(self)
         grid.setContentsMargins(8, 8, 8, 8)
         grid.setSpacing(2)
@@ -240,33 +394,6 @@ def render_records(records: list[dict], me: str, names: list[str], file_paths: d
     return "".join(parts)
 
 
-DOCUMENT_STYLE = """
-<style>
-body { font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; font-size: 14px; color: #1f2329; }
-.msg { margin: 6px 10px; }
-.msg.mine { margin-left: 18%; }
-.msg.theirs { margin-right: 18%; }
-.head { color: #8f959e; font-size: 12px; }
-.name { color: #4f8cff; font-weight: 600; }
-.self { color: #8f959e; font-weight: 600; }
-.time { margin-left: 6px; }
-.recall { color: #a8adb6; }
-.body { margin-top: 2px; }
-.bubble { background-color: #ffffff; border-radius: 8px; padding: 4px 8px; }
-.mine .bubble { background-color: #dceaff; }
-.ai .name { color: #9b59b6; }
-.ai .bubble { background-color: #f2e9fb; }
-.mention { color: #4f8cff; font-weight: 600; }
-.event { color: #8f959e; font-size: 12px; text-align: center; margin: 8px 0; }
-.announce { background: #fff7e6; border: 1px solid #ffd591; border-radius: 6px; padding: 6px 10px; margin: 8px 10px; }
-.note { color: #8f959e; font-size: 12px; text-align: right; margin: 4px 12px; }
-.recalled { color: #a8adb6; font-style: italic; }
-.file { color: #4f8cff; }
-a { text-decoration: none; }
-</style>
-"""
-
-
 class ChatView(QTextBrowser):
     """显示一个会话的消息。点击图片或已保存的文件会打开它，点击未保存的文件会请求保存，点击“撤回”会撤回消息。"""
 
@@ -281,13 +408,23 @@ class ChatView(QTextBrowser):
         self.setOpenLinks(False)
         self.setOpenExternalLinks(False)
         self.anchorClicked.connect(self._on_anchor)
+        self._html_body = ""
 
     def show_records(self, html_body: str) -> None:
+        self._html_body = html_body
+        self._render()
+
+    def _render(self) -> None:
         bar = self.verticalScrollBar()
         at_bottom = bar.maximum() - bar.value() < 40
-        self.setHtml(f"<html><body>{DOCUMENT_STYLE}{html_body}</body></html>")
+        self.setHtml(f"<html><body>{DOCUMENT_STYLE}{self._html_body}</body></html>")
         if at_bottom:
             bar.setValue(bar.maximum())
+
+    def refresh_style(self) -> None:
+        """系统外观变化后，用新的文档样式重绘同一份消息。"""
+        if self._html_body:
+            self._render()
 
     def _on_anchor(self, url: QUrl) -> None:
         scheme = url.scheme()
@@ -342,6 +479,7 @@ class ImageViewer(QDialog):
         zoom_out = QPushButton("缩小")
         fit = QPushButton("适应窗口")
         save = QPushButton("保存图片")
+        save.setProperty("primary", True)
         close = QPushButton("关闭")
         for button in (zoom_in, zoom_out, fit, save, close):
             row.addWidget(button)

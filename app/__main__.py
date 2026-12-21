@@ -26,14 +26,15 @@ def run_gui() -> int:
 
     from PySide6.QtWidgets import QApplication
 
-    from .client.uiutil import QSS, init_ui_helpers
+    from .client.uiutil import apply_theme, init_ui_helpers
     from .client.welcome import WelcomeWindow
     from .paths import settings_path
     from .settings import Settings
 
     app = QApplication(sys.argv)
     app.setApplicationName("局域网聊天助手")
-    app.setStyleSheet(QSS)
+    apply_theme(app)
+    app.styleHints().colorSchemeChanged.connect(lambda *_: apply_theme(app))
     init_ui_helpers()
     window = WelcomeWindow(Settings(settings_path()))
     window.show()
